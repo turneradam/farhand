@@ -22,7 +22,7 @@ mkdir -p "$STATE"
 # Two cheap checks close that gap: the boot id (a reboot invalidates every pid
 # at once) and the command line (the process should still be our launcher).
 alive() {
-  local pid="$1" boot
+  local pid="$1" boot want
 
   kill -0 "$pid" 2>/dev/null || return 1
 
@@ -32,10 +32,14 @@ alive() {
     [ "$boot" = "$(cat "$STATE/job.boot")" ] || return 1
   fi
 
-  # the process should still be the launcher we started
-  # TODO (multi-engine): grep for this engine's state dir too, not just
-  # launch.sh -- otherwise two watchers could adopt each other's job.
-  tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q 'launch.sh' || return 1
+  # the process should still be the launcher started, for this engine and
+  # this job. Only the end of the command line is compared: a restarted
+  # watcher may reach launch.sh by a different path.
+  want="launch.sh $(cat "$STATE/job.engine" 2>/dev/null) $(cat "$STATE/job.name" 2>/dev/null) "
+  case "$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null)" in
+    *"$want") ;;
+    *) return 1 ;;
+  esac
 }
 
 # --- commands ---------------------------------------------------------------
@@ -94,6 +98,7 @@ start() {
   bash "$LAUNCH" "$engine" "$job" > "$STATE/launch.log" 2>&1 &
   echo "$!" > "$STATE/job.pid"
   echo "$job" > "$STATE/job.name"
+  echo "$engine" > "$STATE/job.engine"
   cat /proc/sys/kernel/random/boot_id > "$STATE/job.boot"
   echo "started $job (pid $!)"
 }
@@ -137,7 +142,7 @@ reconcile() {
   fi
 
   echo "reconcile: cleaning stale $(cat "$STATE/job.name") (pid $pid)"
-  rm -f "$STATE/job.pid" "$STATE/job.name"
+  rm -f "$STATE/job.pid" "$STATE/job.name" "$STATE/job.engine"
 }
 run_loop() {
   local poll="${FARHAND_POLL:-30}"
