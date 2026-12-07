@@ -90,5 +90,18 @@ touch "$FARHAND_STATE/triggers/run.qe.h2o.v2.$(date +%s.%N)"
 FARHAND_POLL=1 timeout 2 bash "$WATCHER_SH" run >/dev/null 2>&1
 is "dotted job name survives" "$(cat "$FARHAND_STATE/job.name" 2>/dev/null)" "h2o.v2"
 
+# a live launcher for another engine is not ours, even with the same pid file
+rm -f "$FARHAND_STATE"/job.*
+w start qe j5 >/dev/null
+pid="$(cat "$FARHAND_STATE/job.pid")"
+OTHER="$TMP/other"
+mkdir -p "$OTHER"
+echo "$pid" > "$OTHER/job.pid"
+echo j5 > "$OTHER/job.name"
+echo lammps > "$OTHER/job.engine"
+cp "$FARHAND_STATE/job.boot" "$OTHER/job.boot"
+is "own engine still adopted" "$(w status)"  "running j5 (pid $pid)"
+is "other engine's job refused" "$(FARHAND_STATE="$OTHER" w status)" "stale: j5 (pid $pid) is gone"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
